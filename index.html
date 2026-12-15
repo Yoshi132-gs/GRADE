@@ -3864,6 +3864,9 @@ function markCommunityNotificationsRead(posts = null, groups = null) {
   if (Array.isArray(posts)) {
     const latest = latestCommunityPost(posts);
     const key = posts.length ? communityChannelKey(posts[0]) : (activeBoardGroupId ? "group:" + activeBoardGroupId : "global");
+    const previous = n.lastSeenPostByChannel[key] || "";
+    const newlyRead = posts.filter((post) => communityPostOrder(post) > previous && post.authorUid !== currentUser?.uid).length;
+    n.postUnread = Math.max(0, (Number(n.postUnread) || 0) - newlyRead);
     if (latest) n.lastSeenPostByChannel[key] = communityPostOrder(latest);
     n.postInitialized = true;
   }
@@ -6278,7 +6281,7 @@ function normalizeBackupState(parsed) {
           ? source.notifications.groupMemberSignatures : {},
         unread: Math.max(0, Math.min(999, Number(source.notifications.unread) || 0))
       }
-    : { initialized: false, seenPostIds: [], groupMemberSignatures: {}, unread: 0 };
+    : { initialized: false, lastSeenPostByChannel: {}, postUnread: 0, groupUnread: 0, groupMemberSignatures: {}, unread: 0 };
 
   return {
     records,
