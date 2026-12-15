@@ -7762,7 +7762,7 @@ async function loadBoardPosts() {
     snap.forEach((d) => allPosts.push({ id: d.id, ...d.data() }));
     const posts = allPosts.filter((p) => (p.groupId || null) === activeBoardGroupId);
     // 表示しているチャンネルだけを既読にする。ほかの掲示板の未読は残す。
-    markCommunityNotificationsRead(posts, null);
+    markCommunityNotificationsRead(posts, myGroups);
     posts.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 
     if (!posts.length) {
