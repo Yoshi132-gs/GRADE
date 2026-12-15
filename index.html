@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#f8fafc">
-<meta name="application-version" content="1.1.3">
-<title>GRADE v1.1.3 Free / テスト記録</title>
+<meta name="application-version" content="1.1.4">
+<title>GRADE v1.1.4 Free / テスト記録</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -3852,6 +3852,28 @@ function updateCommunityNotification() {
   el.classList.toggle("show", count > 0);
 }
 
+// 掲示板・グループを開いたら、現在取得できている投稿と参加グループを既読にする。
+// チャンネル単位ではなく全投稿IDを保存し、別チャンネルの投稿を誤って未読扱いしない。
+function markCommunityNotificationsRead(posts = null, groups = null) {
+  const n = state.notifications || {};
+  if (Array.isArray(posts)) {
+    n.seenPostIds = posts.map((p) => p.id).filter(Boolean).slice(0, 200);
+    n.postInitialized = true;
+  }
+  if (Array.isArray(groups)) {
+    n.groupMemberSignatures = n.groupMemberSignatures || {};
+    groups.forEach((g) => {
+      n.groupMemberSignatures[g.id] = (g.memberUids || []).slice().sort().join(",");
+    });
+    n.groupInitialized = true;
+  }
+  n.unread = 0;
+  state.notifications = n;
+  persist();
+  scheduleCloudSync();
+  updateCommunityNotification();
+}
+
 function recordCommunityActivity(posts = null, groups = null) {
   const n = state.notifications || { postInitialized: false, groupInitialized: false, seenPostIds: [], groupMemberSignatures: {}, unread: 0 };
   let added = 0;
@@ -6197,7 +6219,7 @@ function makeBackupPayload() {
   return {
     backupFormat: GRADE_BACKUP_FORMAT,
     backupVersion: GRADE_BACKUP_VERSION,
-    appVersion: "1.1.3",
+    appVersion: "1.1.4",
     exportedAt: new Date().toISOString(),
     data: cloneObj(state)
   };
@@ -7732,22 +7754,18 @@ async function loadBoardPosts() {
   try {
     const snap = await getDocs(collection(fbDb, "board_posts"));
     setFirebaseConnectivityIssue(true);
-    const posts = [];
-    snap.forEach((d) => {
-      const data = d.data();
-      const postGroupId = data.groupId || null;
-      if (postGroupId === activeBoardGroupId) {
-        posts.push({ id: d.id, ...data });
-      }
-    });
+    const allPosts = [];
+    snap.forEach((d) => allPosts.push({ id: d.id, ...d.data() }));
+    // 全チャンネル分の投稿IDで既読状態を更新する（表示中チャンネルだけに限定しない）。
+    markCommunityNotificationsRead(allPosts, myGroups);
+
+    const posts = allPosts.filter((p) => (p.groupId || null) === activeBoardGroupId);
     posts.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 
     if (!posts.length) {
       feedEl.innerHTML = '<div class="empty">まだ投稿がありません。上の「新しい投稿を書く」から最初の投稿をしてみましょう！</div>';
       return;
     }
-
-    recordCommunityActivity(posts);
 
     feedEl.innerHTML = posts.map((p) => {
       const likes = Array.isArray(p.likes) ? p.likes : [];
