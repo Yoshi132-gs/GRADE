@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#f8fafc">
-<meta name="application-version" content="1.1.4">
-<title>GRADE v1.1.4 Free / テスト記録</title>
+<meta name="application-version" content="1.1.5">
+<title>GRADE v1.1.5 Free / テスト記録</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -3857,7 +3857,9 @@ function updateCommunityNotification() {
 function markCommunityNotificationsRead(posts = null, groups = null) {
   const n = state.notifications || {};
   if (Array.isArray(posts)) {
-    n.seenPostIds = posts.map((p) => p.id).filter(Boolean).slice(0, 200);
+    const seen = new Set(Array.isArray(n.seenPostIds) ? n.seenPostIds : []);
+    posts.forEach((p) => { if (p.id) seen.add(p.id); });
+    n.seenPostIds = Array.from(seen);
     n.postInitialized = true;
   }
   if (Array.isArray(groups)) {
@@ -3878,9 +3880,13 @@ function recordCommunityActivity(posts = null, groups = null) {
   const n = state.notifications || { postInitialized: false, groupInitialized: false, seenPostIds: [], groupMemberSignatures: {}, unread: 0 };
   let added = 0;
   if (Array.isArray(posts)) {
-    const ids = posts.map((p) => p.id);
-    if (n.postInitialized) added += posts.filter((p) => !n.seenPostIds.includes(p.id) && p.authorUid !== currentUser?.uid).length;
-    n.seenPostIds = ids.slice(0, 200);
+    const seen = new Set(Array.isArray(n.seenPostIds) ? n.seenPostIds : []);
+    if (n.postInitialized) {
+      added += posts.filter((p) => p.id && !seen.has(p.id) && p.authorUid !== currentUser?.uid).length;
+    }
+    // 既読IDは新しいスナップショットで置き換えず、累積して保持する。
+    posts.forEach((p) => { if (p.id) seen.add(p.id); });
+    n.seenPostIds = Array.from(seen);
     n.postInitialized = true;
   }
   if (Array.isArray(groups)) {
@@ -6219,7 +6225,7 @@ function makeBackupPayload() {
   return {
     backupFormat: GRADE_BACKUP_FORMAT,
     backupVersion: GRADE_BACKUP_VERSION,
-    appVersion: "1.1.4",
+    appVersion: "1.1.5",
     exportedAt: new Date().toISOString(),
     data: cloneObj(state)
   };
