@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#f8fafc">
-<meta name="application-version" content="1.1.5">
-<title>GRADE v1.1.5 Free / テスト記録</title>
+<meta name="application-version" content="1.1.6">
+<title>GRADE v1.1.6 Free / テスト記録</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -3406,7 +3406,7 @@ function loadState(storageKey = activeStorageKey) {
     avatarDataUrl: null,
     tabState: { openIds: [], activeId: null, activeSubtab: "overview", page: "home" },
     rankLearning: { samples: [] },
-    notifications: { initialized: false, seenPostIds: [], groupMemberSignatures: {}, unread: 0 },
+    notifications: { initialized: false, lastSeenPostByChannel: {}, groupMemberSignatures: {}, groupUnread: 0, unread: 0 },
     syncMeta: { pendingCloudSync: false, lastSyncedAt: null }
   };
   try {
@@ -3439,7 +3439,7 @@ function loadState(storageKey = activeStorageKey) {
         ? parsed.tabState
         : { openIds: [], activeId: null, activeSubtab: "overview", page: "home" },
       rankLearning: parsed.rankLearning && Array.isArray(parsed.rankLearning.samples) ? parsed.rankLearning : { samples: [] },
-      notifications: parsed.notifications && typeof parsed.notifications === "object" ? parsed.notifications : { initialized: false, seenPostIds: [], groupMemberSignatures: {}, unread: 0 },
+      notifications: parsed.notifications && typeof parsed.notifications === "object" ? parsed.notifications : { initialized: false, lastSeenPostByChannel: {}, groupMemberSignatures: {}, groupUnread: 0, unread: 0 },
       syncMeta: parsed.syncMeta && typeof parsed.syncMeta === "object"
         ? { pendingCloudSync: !!parsed.syncMeta.pendingCloudSync, lastSyncedAt: parsed.syncMeta.lastSyncedAt || null }
         : { pendingCloudSync: false, lastSyncedAt: null }
@@ -3852,58 +3852,58 @@ function updateCommunityNotification() {
   el.classList.toggle("show", count > 0);
 }
 
-// 掲示板・グループを開いたら、現在取得できている投稿と参加グループを既読にする。
-// チャンネル単位ではなく全投稿IDを保存し、別チャンネルの投稿を誤って未読扱いしない。
+// 投稿の既読位置は、全体掲示板とグループ掲示板ごとに最後の1件だけ保存する。
+function communityChannelKey(post) { return post?.groupId ? "group:" + post.groupId : "global"; }
+function communityPostOrder(post) { return String(post?.createdAt || "") + "|" + String(post?.id || ""); }
+function latestCommunityPost(posts) {
+  return posts.reduce((latest, post) => !latest || communityPostOrder(post) > communityPostOrder(latest) ? post : latest, null);
+}
 function markCommunityNotificationsRead(posts = null, groups = null) {
   const n = state.notifications || {};
+  n.lastSeenPostByChannel ||= {};
   if (Array.isArray(posts)) {
-    const seen = new Set(Array.isArray(n.seenPostIds) ? n.seenPostIds : []);
-    posts.forEach((p) => { if (p.id) seen.add(p.id); });
-    n.seenPostIds = Array.from(seen);
+    const latest = latestCommunityPost(posts);
+    const key = posts.length ? communityChannelKey(posts[0]) : (activeBoardGroupId ? "group:" + activeBoardGroupId : "global");
+    if (latest) n.lastSeenPostByChannel[key] = communityPostOrder(latest);
     n.postInitialized = true;
   }
   if (Array.isArray(groups)) {
-    n.groupMemberSignatures = n.groupMemberSignatures || {};
-    groups.forEach((g) => {
-      n.groupMemberSignatures[g.id] = (g.memberUids || []).slice().sort().join(",");
-    });
+    n.groupMemberSignatures ||= {};
+    groups.forEach((g) => { n.groupMemberSignatures[g.id] = (g.memberUids || []).slice().sort().join(","); });
     n.groupInitialized = true;
+    n.groupUnread = 0;
   }
-  n.unread = 0;
+  n.unread = Math.min(999, (Number(n.postUnread) || 0) + (Number(n.groupUnread) || 0));
   state.notifications = n;
-  persist();
-  scheduleCloudSync();
-  updateCommunityNotification();
+  persist(); scheduleCloudSync(); updateCommunityNotification();
 }
-
 function recordCommunityActivity(posts = null, groups = null) {
-  const n = state.notifications || { postInitialized: false, groupInitialized: false, seenPostIds: [], groupMemberSignatures: {}, unread: 0 };
-  let added = 0;
+  const n = state.notifications || { postInitialized: false, groupInitialized: false, lastSeenPostByChannel: {}, groupMemberSignatures: {}, groupUnread: 0, unread: 0 };
+  n.lastSeenPostByChannel ||= {};
   if (Array.isArray(posts)) {
-    const seen = new Set(Array.isArray(n.seenPostIds) ? n.seenPostIds : []);
-    if (n.postInitialized) {
-      added += posts.filter((p) => p.id && !seen.has(p.id) && p.authorUid !== currentUser?.uid).length;
+    const byChannel = new Map();
+    posts.forEach((post) => { const key = communityChannelKey(post); if (!byChannel.has(key)) byChannel.set(key, []); byChannel.get(key).push(post); });
+    if (!n.postInitialized) {
+      byChannel.forEach((items, key) => { const latest = latestCommunityPost(items); if (latest) n.lastSeenPostByChannel[key] = communityPostOrder(latest); });
+      n.postInitialized = true;
+    } else {
+      byChannel.forEach((items, key) => { if (n.lastSeenPostByChannel[key] === undefined) { const latest = latestCommunityPost(items); if (latest) n.lastSeenPostByChannel[key] = communityPostOrder(latest); } });
     }
-    // 既読IDは新しいスナップショットで置き換えず、累積して保持する。
-    posts.forEach((p) => { if (p.id) seen.add(p.id); });
-    n.seenPostIds = Array.from(seen);
-    n.postInitialized = true;
+    let postUnread = 0;
+    posts.forEach((post) => { if (communityPostOrder(post) > (n.lastSeenPostByChannel[communityChannelKey(post)] || "") && post.authorUid !== currentUser?.uid) postUnread++; });
+    n.postUnread = postUnread;
   }
   if (Array.isArray(groups)) {
     groups.forEach((g) => {
       const signature = (g.memberUids || []).slice().sort().join(",");
-      if (n.groupInitialized && n.groupMemberSignatures?.[g.id] && n.groupMemberSignatures[g.id] !== signature) added++;
-      n.groupMemberSignatures ||= {};
-      n.groupMemberSignatures[g.id] = signature;
+      if (n.groupInitialized && n.groupMemberSignatures?.[g.id] && n.groupMemberSignatures[g.id] !== signature) n.groupUnread = (Number(n.groupUnread) || 0) + 1;
+      n.groupMemberSignatures ||= {}; n.groupMemberSignatures[g.id] = signature;
     });
+    n.groupInitialized = true;
   }
-  if (Array.isArray(groups)) n.groupInitialized = true;
-  n.unread = Math.min(999, (Number(n.unread) || 0) + added);
-  state.notifications = n;
-  persist();
-  updateCommunityNotification();
+  n.unread = Math.min(999, (Number(n.postUnread) || 0) + (Number(n.groupUnread) || 0));
+  state.notifications = n; persist(); updateCommunityNotification();
 }
-
 function startCommunityNotificationWatch() {
   stopCommunityNotificationWatch();
   if (!isFirebaseReady || !currentUser) return;
@@ -4596,13 +4596,6 @@ function showPage(pageId) {
   activeTabId = null;
   activePage = pageId;
   saveTabState();
-  if (pageId === "share" && state.notifications?.unread) {
-    state.notifications.unread = 0;
-    persist();
-    scheduleCloudSync();
-    updateCommunityNotification();
-  }
-
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", p.id === pageId));
   renderTabs();
   updateNavigationUI();
@@ -6225,7 +6218,7 @@ function makeBackupPayload() {
   return {
     backupFormat: GRADE_BACKUP_FORMAT,
     backupVersion: GRADE_BACKUP_VERSION,
-    appVersion: "1.1.5",
+    appVersion: "1.1.6",
     exportedAt: new Date().toISOString(),
     data: cloneObj(state)
   };
@@ -6278,7 +6271,9 @@ function normalizeBackupState(parsed) {
         initialized: !!source.notifications.initialized,
         postInitialized: !!source.notifications.postInitialized,
         groupInitialized: !!source.notifications.groupInitialized,
-        seenPostIds: Array.isArray(source.notifications.seenPostIds) ? source.notifications.seenPostIds.slice(0, 500) : [],
+        lastSeenPostByChannel: source.notifications.lastSeenPostByChannel && typeof source.notifications.lastSeenPostByChannel === "object" ? source.notifications.lastSeenPostByChannel : {},
+        postUnread: Math.max(0, Math.min(999, Number(source.notifications.postUnread) || 0)),
+        groupUnread: Math.max(0, Math.min(999, Number(source.notifications.groupUnread) || 0)),
         groupMemberSignatures: source.notifications.groupMemberSignatures && typeof source.notifications.groupMemberSignatures === "object"
           ? source.notifications.groupMemberSignatures : {},
         unread: Math.max(0, Math.min(999, Number(source.notifications.unread) || 0))
@@ -7762,10 +7757,9 @@ async function loadBoardPosts() {
     setFirebaseConnectivityIssue(true);
     const allPosts = [];
     snap.forEach((d) => allPosts.push({ id: d.id, ...d.data() }));
-    // 全チャンネル分の投稿IDで既読状態を更新する（表示中チャンネルだけに限定しない）。
-    markCommunityNotificationsRead(allPosts, myGroups);
-
     const posts = allPosts.filter((p) => (p.groupId || null) === activeBoardGroupId);
+    // 表示しているチャンネルだけを既読にする。ほかの掲示板の未読は残す。
+    markCommunityNotificationsRead(posts, null);
     posts.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 
     if (!posts.length) {
