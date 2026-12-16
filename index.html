@@ -736,10 +736,28 @@ tr:last-child td { border-bottom: 0; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .record-item:hover { border-color: var(--line-strong); }
-.chrome-tab[draggable="true"] { cursor: grab; }
+.record-item.dragging { opacity: 0.45; }
+.record-item.drag-over { border-color: var(--accent); background: var(--accent-soft); }
+.record-drag-handle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 36px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: grab;
+  touch-action: none;
+}
+.record-drag-handle:active { cursor: grabbing; color: var(--accent); }
+.record-drag-handle svg { width: 18px; height: 18px; }
 .chrome-tab.dragging { opacity: 0.45; cursor: grabbing; }
 .chrome-tab.drag-over { box-shadow: inset 3px 0 0 var(--accent); }
 .record-main { flex: 1; min-width: 0; cursor: pointer; }
@@ -5675,7 +5693,10 @@ function renderHistory() {
       }
     }
     return `
-      <div class="record-item">
+      <div class="record-item" data-record-item-id="${escapeHtml(r.id)}">
+        <button class="record-drag-handle" type="button" draggable="true" aria-label="ドラッグして並べ替え" title="ドラッグして並べ替え">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="1.6"/><circle cx="16" cy="5" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="8" cy="19" r="1.6"/><circle cx="16" cy="19" r="1.6"/></svg>
+        </button>
         <div class="record-main" data-open-id="${escapeHtml(r.id)}">
           <strong>${escapeHtml(r.name)}</strong>
           <small>${r.year}年度 · ${r.type} · ${x.count}/${getSubjects(r.type).length}科目${perfBadge}</small>
@@ -5691,6 +5712,44 @@ function renderHistory() {
       </div>
     `;
   }).join("");
+
+  let draggingRecordId = null;
+  el.querySelectorAll(".record-item").forEach((item) => {
+    const handle = item.querySelector(".record-drag-handle");
+    handle.addEventListener("dragstart", (event) => {
+      draggingRecordId = item.dataset.recordItemId;
+      item.classList.add("dragging");
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", draggingRecordId);
+    });
+    handle.addEventListener("dragend", () => {
+      draggingRecordId = null;
+      el.querySelectorAll(".record-item").forEach((row) => row.classList.remove("dragging", "drag-over"));
+    });
+    item.addEventListener("dragover", (event) => {
+      if (!draggingRecordId || draggingRecordId === item.dataset.recordItemId) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      el.querySelectorAll(".record-item").forEach((row) => row.classList.toggle("drag-over", row === item));
+    });
+    item.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const fromId = draggingRecordId || event.dataTransfer.getData("text/plain");
+      const toId = item.dataset.recordItemId;
+      if (!fromId || fromId === toId) return;
+      const visibleIds = [...el.querySelectorAll(".record-item")].map((row) => row.dataset.recordItemId);
+      const fromIndex = visibleIds.indexOf(fromId);
+      const toIndex = visibleIds.indexOf(toId);
+      if (fromIndex < 0 || toIndex < 0) return;
+      visibleIds.splice(fromIndex, 1);
+      visibleIds.splice(toIndex, 0, fromId);
+      const recordsById = new Map(state.records.map((record) => [record.id, record]));
+      state.records = visibleIds.reverse().map((id) => recordsById.get(id)).filter(Boolean);
+      persist();
+      renderHistory();
+      showToast("記録の順番を保存しました");
+    });
+  });
 
   el.querySelectorAll("[data-open-id]").forEach((node) => {
     node.addEventListener("click", () => openRecordInTab(node.dataset.openId, "overview"));
