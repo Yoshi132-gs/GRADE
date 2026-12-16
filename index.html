@@ -5726,6 +5726,44 @@ function renderHistory() {
       draggingRecordId = null;
       el.querySelectorAll(".record-item").forEach((row) => row.classList.remove("dragging", "drag-over"));
     });
+
+    // タッチ端末ではドラッグハンドルを押して動かす方式で並べ替え
+    let touchDrag = null;
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "touch") return;
+      touchDrag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, active: false };
+      handle.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    handle.addEventListener("pointermove", (event) => {
+      if (!touchDrag || touchDrag.pointerId !== event.pointerId) return;
+      const distance = Math.hypot(event.clientX - touchDrag.startX, event.clientY - touchDrag.startY);
+      if (!touchDrag.active && distance < 7) return;
+      touchDrag.active = true;
+      item.classList.add("dragging");
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(".record-item");
+      if (!target || target === item || !el.contains(target)) return;
+      const rect = target.getBoundingClientRect();
+      const insertAfter = event.clientY > rect.top + rect.height / 2;
+      el.insertBefore(item, insertAfter ? target.nextSibling : target);
+      el.querySelectorAll(".record-item").forEach((row) => row.classList.toggle("drag-over", row === target));
+    });
+    const finishTouchDrag = (event) => {
+      if (!touchDrag || touchDrag.pointerId !== event.pointerId) return;
+      const moved = touchDrag.active;
+      touchDrag = null;
+      el.querySelectorAll(".record-item").forEach((row) => row.classList.remove("dragging", "drag-over"));
+      if (!moved) return;
+      const visibleIds = [...el.querySelectorAll(".record-item")].map((row) => row.dataset.recordItemId);
+      const recordsById = new Map(state.records.map((record) => [record.id, record]));
+      state.records = visibleIds.reverse().map((id) => recordsById.get(id)).filter(Boolean);
+      persist();
+      renderHistory();
+      showToast("記録の順番を保存しました");
+    };
+    handle.addEventListener("pointerup", finishTouchDrag);
+    handle.addEventListener("pointercancel", finishTouchDrag);
+
     item.addEventListener("dragover", (event) => {
       if (!draggingRecordId || draggingRecordId === item.dataset.recordItemId) return;
       event.preventDefault();
