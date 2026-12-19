@@ -8687,7 +8687,12 @@ function renderCalendarView() {
               reviewedAt: new Date().toISOString()
             });
             showToast("リクエストを承認し、カレンダーへ反映しました");
-            await loadExamSchedulesAndRequests();
+            try {
+              await loadExamSchedulesAndRequests();
+            } catch (refreshErr) {
+              console.error("承認後の再読み込みエラー:", refreshErr);
+              showToast("承認は完了しましたが、画面の更新に失敗しました");
+            }
           } catch (err) {
             console.error("承認エラー:", err);
             showToast("承認処理に失敗しました");
