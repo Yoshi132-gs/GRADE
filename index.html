@@ -145,6 +145,18 @@ code {
   color: var(--muted);
 }
 
+.sidebar-wreath {
+  display: none;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  margin-left: auto;
+  overflow: visible;
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.16));
+}
+.sidebar-wreath.visible { display: block; }
+.sidebar-wreath svg { display: block; width: 100%; height: 100%; }
+
 .sidebar-nav {
   flex: 1;
   padding: 8px 12px;
@@ -2236,6 +2248,27 @@ footer {
         <strong>GRADE</strong>
         <small>ACADEMIC TRACKER</small>
       </div>
+      <span class="sidebar-wreath" id="sidebarChristmasWreath" role="img" aria-label="クリスマスリース">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="16" fill="none" stroke="#246b43" stroke-width="5.5"/>
+          <g fill="#398653">
+            <ellipse cx="24" cy="5.5" rx="3.2" ry="6" transform="rotate(-8 24 5.5)"/>
+            <ellipse cx="35.5" cy="10.5" rx="3.2" ry="6" transform="rotate(42 35.5 10.5)"/>
+            <ellipse cx="42.5" cy="24" rx="3.2" ry="6" transform="rotate(82 42.5 24)"/>
+            <ellipse cx="35.5" cy="37.5" rx="3.2" ry="6" transform="rotate(132 35.5 37.5)"/>
+            <ellipse cx="24" cy="42.5" rx="3.2" ry="6" transform="rotate(172 24 42.5)"/>
+            <ellipse cx="12.5" cy="37.5" rx="3.2" ry="6" transform="rotate(222 12.5 37.5)"/>
+            <ellipse cx="5.5" cy="24" rx="3.2" ry="6" transform="rotate(262 5.5 24)"/>
+            <ellipse cx="12.5" cy="10.5" rx="3.2" ry="6" transform="rotate(312 12.5 10.5)"/>
+          </g>
+          <g fill="#c83245" stroke="#fff" stroke-width=".8">
+            <circle cx="17" cy="10" r="3.1"/><circle cx="21" cy="7.5" r="2.7"/>
+            <circle cx="35" cy="29" r="3.1"/><circle cx="39" cy="26" r="2.7"/>
+            <circle cx="17" cy="38" r="3.1"/>
+          </g>
+          <path d="M18 34 Q24 39 30 34 L28 42 Q24 45 20 42 Z" fill="#d9a52e" stroke="#a87919" stroke-width="1"/>
+        </svg>
+      </span>
     </div>
 
     <nav class="sidebar-nav">
@@ -8873,6 +8906,14 @@ document.getElementById("scheduleForm").addEventListener("submit", async (e) => 
   }
 });
 
+function updateSidebarChristmasWreath() {
+  const wreath = document.getElementById("sidebarChristmasWreath");
+  if (!wreath) return;
+  const now = new Date();
+  const isChristmasSeason = now.getMonth() === 11 && now.getDate() >= 15 && now.getDate() <= 26;
+  wreath.classList.toggle("visible", isChristmasSeason);
+}
+
 /* ==========================================================================
    初期描画・起動処理
    ========================================================================== */
@@ -8890,6 +8931,7 @@ function renderAll() {
 }
 
 applyTheme(state.theme, false);
+updateSidebarChristmasWreath();
 restoreTabState();
 updateCommunityNotification();
 document.getElementById("year").value = new Date().getFullYear();
