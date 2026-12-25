@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#f8fafc">
-<meta name="application-version" content="1.1.6">
-<title>GRADE v1.1.6 Free / テスト記録</title>
+<meta name="application-version" content="1.1.7">
+<title>GRADE v1.1.7 Free / テスト記録</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -4327,22 +4327,34 @@ async function syncToCloud(forceImmediate = false) {
   }
 }
 function mergeRecords(localRecords, cloudRecords) {
-  const map = new Map();
-  (Array.isArray(cloudRecords) ? cloudRecords : []).forEach((r) => {
-    if (r && r.id) map.set(r.id, r);
-  });
-  (Array.isArray(localRecords) ? localRecords : []).forEach((r) => {
-    if (!r || !r.id) return;
-    const existing = map.get(r.id);
-    if (!existing) {
-      map.set(r.id, r);
+  // ローカル側の配列順を優先し、クラウドにしかない記録は末尾へ追加する。
+  // Mapをクラウド順で作ってから返すと、同期のたびにユーザーの並び替えが失われる。
+  const local = Array.isArray(localRecords) ? localRecords : [];
+  const cloud = Array.isArray(cloudRecords) ? cloudRecords : [];
+  const cloudById = new Map(cloud.filter((r) => r && r.id).map((r) => [r.id, r]));
+  const merged = [];
+  const seen = new Set();
+
+  local.forEach((r) => {
+    if (!r || !r.id || seen.has(r.id)) return;
+    const remote = cloudById.get(r.id);
+    if (!remote) {
+      merged.push(r);
     } else {
       const localTime = String(r.updated || "");
-      const cloudTime = String(existing.updated || "");
-      if (localTime > cloudTime) map.set(r.id, r);
+      const cloudTime = String(remote.updated || "");
+      merged.push(cloudTime > localTime ? remote : r);
     }
+    seen.add(r.id);
   });
-  return Array.from(map.values()).sort((a, b) => a.year - b.year || (a.type === "中間" ? -1 : 1));
+
+  cloud.forEach((r) => {
+    if (!r || !r.id || seen.has(r.id)) return;
+    merged.push(r);
+    seen.add(r.id);
+  });
+
+  return merged;
 }
 
 function applyCloudSnapshotData(data, mergeWithLocal = false) {
@@ -5231,8 +5243,7 @@ function performAutoSave() {
     state.records.push(rec);
   }
 
-  const typeOrder = { "中間": 0, "期末": 1, "実力": 2 };
-  state.records.sort((a, b) => a.year - b.year || (typeOrder[a.type] ?? 9) - (typeOrder[b.type] ?? 9));
+  // 記録一覧でユーザーが設定した順番を維持するため、自動ソートしない。
   persist();
   editingId = rec.id;
 
@@ -6399,7 +6410,7 @@ function makeBackupPayload() {
   return {
     backupFormat: GRADE_BACKUP_FORMAT,
     backupVersion: GRADE_BACKUP_VERSION,
-    appVersion: "1.1.6",
+    appVersion: "1.1.7",
     exportedAt: new Date().toISOString(),
     data: cloneObj(state)
   };
